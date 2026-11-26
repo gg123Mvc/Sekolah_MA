@@ -26,9 +26,9 @@ export const getRegisteredStudentCount = async () => {
   }
 };
 
-// Flag pengujian penelitian: nonaktifkan Fast-Path Interceptor khusus pada Direct Mode
-// Ubah menjadi `true` untuk mengaktifkan kembali Fast-Path Interceptor pada Direct Mode
-const ENABLE_DIRECT_FAST_PATH = false;
+// Flag pengujian penelitian: nonaktifkan Fast-Path Interceptor pada kedua mode (Direct & n8n)
+// Ubah menjadi `true` untuk mengaktifkan kembali Fast-Path Interceptor
+const ENABLE_FAST_PATH_INTERCEPTOR = false;
 
 // Send Message to AI Agent
 export const sendMessageToAI = async (req, res) => {
@@ -76,8 +76,8 @@ export const sendMessageToAI = async (req, res) => {
     // Deteksi pertanyaan jumlah siswa/murid/pendaftar yang mendaftar (Mode Direct)
     const askStudentCount = msgUpper.match(/(BERAPA.*(SISWA|MURID|PENDAFTAR|ORANG).*DAFTAR|BERAPA.*JUMLAH.*(SISWA|MURID|PENDAFTAR)|JUMLAH.*(SISWA|MURID|PENDAFTAR)|TOTAL.*(SISWA|MURID|PENDAFTAR)|ADA BERAPA.*(DAFTAR|PENDAFTAR|SISWA|MURID)|BANYAKNYA.*(PENDAFTAR|SISWA)|YANG DAFTAR ADA BERAPA)/);
 
-    // Fast-Path Interceptor hanya berjalan jika n8n Mode aktif atau ENABLE_DIRECT_FAST_PATH === true
-    const runFastPath = activeMode !== 'direct' || ENABLE_DIRECT_FAST_PATH;
+    // Fast-Path Interceptor hanya berjalan jika ENABLE_FAST_PATH_INTERCEPTOR === true
+    const runFastPath = ENABLE_FAST_PATH_INTERCEPTOR;
 
     if (runFastPath && ticketMatch) {
       aiResponse = JSON.stringify({ action: 'check_ticket', ticket_number: ticketMatch[1] });
