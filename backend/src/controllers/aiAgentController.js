@@ -26,6 +26,10 @@ export const getRegisteredStudentCount = async () => {
   }
 };
 
+// Flag pengujian penelitian: nonaktifkan Fast-Path Interceptor khusus pada Direct Mode
+// Ubah menjadi `true` untuk mengaktifkan kembali Fast-Path Interceptor pada Direct Mode
+const ENABLE_DIRECT_FAST_PATH = false;
+
 // Send Message to AI Agent
 export const sendMessageToAI = async (req, res) => {
   const startTime = Date.now();
@@ -52,6 +56,12 @@ export const sendMessageToAI = async (req, res) => {
     const isN8N = (currentSettings?.chatbot_mode === 'n8n' || Boolean(currentSettings?.webhook_enabled));
     activeMode = isN8N ? 'n8n' : 'direct';
 
+    // Khusus Direct Mode: pastikan selalu menggunakan Groq API dengan model GPT-OSS 20B
+    if (activeMode === 'direct') {
+      activeProvider = 'groq';
+      activeModel = 'openai/gpt-oss-20b';
+    }
+
     let aiResponse = "";
     let actualMode = isN8N ? 'n8n' : 'direct';
     
@@ -66,19 +76,22 @@ export const sendMessageToAI = async (req, res) => {
     // Deteksi pertanyaan jumlah siswa/murid/pendaftar yang mendaftar (Mode Direct)
     const askStudentCount = msgUpper.match(/(BERAPA.*(SISWA|MURID|PENDAFTAR|ORANG).*DAFTAR|BERAPA.*JUMLAH.*(SISWA|MURID|PENDAFTAR)|JUMLAH.*(SISWA|MURID|PENDAFTAR)|TOTAL.*(SISWA|MURID|PENDAFTAR)|ADA BERAPA.*(DAFTAR|PENDAFTAR|SISWA|MURID)|BANYAKNYA.*(PENDAFTAR|SISWA)|YANG DAFTAR ADA BERAPA)/);
 
-    if (ticketMatch) {
+    // Fast-Path Interceptor hanya berjalan jika n8n Mode aktif atau ENABLE_DIRECT_FAST_PATH === true
+    const runFastPath = activeMode !== 'direct' || ENABLE_DIRECT_FAST_PATH;
+
+    if (runFastPath && ticketMatch) {
       aiResponse = JSON.stringify({ action: 'check_ticket', ticket_number: ticketMatch[1] });
       actualMode = 'system';
-    } else if (gradMatch) {
+    } else if (runFastPath && gradMatch) {
       aiResponse = JSON.stringify({ action: 'check_graduation', registration_number: gradMatch[1] });
       actualMode = 'system';
-    } else if (askTicket) {
+    } else if (runFastPath && askTicket) {
       aiResponse = "Silakan masukkan Nomor Tiket Pengaduan Anda.\n\nContoh:\nCMP-20260710-00015";
       actualMode = 'system';
-    } else if (askGrad) {
+    } else if (runFastPath && askGrad) {
       aiResponse = "Silakan masukkan Nomor Registrasi Anda.\n\nContoh:\nSPMB-2026-003";
       actualMode = 'system';
-    } else if (askStudentCount && activeMode === 'direct') {
+    } else if (runFastPath && askStudentCount && activeMode === 'direct') {
       const studentCount = await getRegisteredStudentCount();
       aiResponse = `Terdapat ${studentCount} siswa yang telah mendaftar di MA Bina Cendekia.`;
       actualMode = 'direct';
@@ -104,7 +117,12 @@ export const sendMessageToAI = async (req, res) => {
           actualMode = 'n8n';
         }
       } else {
-        aiResponse = await callAIProvider(message, history, currentSettings);
+        const directSettings = {
+          ...(currentSettings || {}),
+          provider: 'groq',
+          model: 'openai/gpt-oss-20b'
+        };
+        aiResponse = await callAIProvider(message, history, directSettings);
         actualMode = 'direct';
       }
     }
