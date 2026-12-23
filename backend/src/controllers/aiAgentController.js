@@ -294,7 +294,7 @@ export const sendMessageToAI = async (req, res) => {
 
     const endTime = Date.now();
     const responseTimeMs = endTime - startTime;
-    
+
     let sourceLabel = '';
     if (activeMode === 'n8n') {
       sourceLabel = actualMode === 'system' ? 'Sistem SPMB (n8n Mode)' : 'Workflow n8n';
@@ -710,49 +710,12 @@ export const getChatbotMode = async (req, res) => {
 
 // Get Chat History
 export const getChatHistory = async (req, res) => {
-  try {
-    const user = req.user;
-    
-    if (!user || !user.userId || !supabase) {
-      return successResponse(res, [], 'Guest history empty');
-    }
-
-    const { data, error } = await supabase
-      .from('chat_history')
-      .select('user_id, message, response, message_type, created_at, response_time_ms')
-      .eq('user_id', user.userId)
-      .order('created_at', { ascending: true })
-      .limit(50);
-
-    if (error) throw error;
-
-    successResponse(res, data || [], 'Chat history berhasil diambil');
-  } catch (error) {
-    console.error(error);
-    errorResponse(res, 'Terjadi kesalahan', ERROR_CODES.INTERNAL_ERROR);
-  }
+  return successResponse(res, [], 'Chat history kosong');
 };
 
 // Clear Chat History
 export const clearChatHistory = async (req, res) => {
-  try {
-    const user = req.user;
-    if (!user || !user.userId || !supabase) {
-      return successResponse(res, {}, 'Guest chat history cleared');
-    }
-
-    const { error } = await supabase
-      .from('chat_history')
-      .delete()
-      .eq('user_id', user.userId);
-
-    if (error) throw error;
-
-    successResponse(res, {}, 'Chat history berhasil dihapus');
-  } catch (error) {
-    console.error(error);
-    errorResponse(res, 'Terjadi kesalahan', ERROR_CODES.INTERNAL_ERROR);
-  }
+  return successResponse(res, {}, 'Chat history berhasil dihapus');
 };
 
 // Calculate Distance from GPS Coordinates (GPS-only, no manual input)
