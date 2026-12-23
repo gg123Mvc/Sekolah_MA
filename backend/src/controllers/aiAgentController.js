@@ -583,8 +583,8 @@ PRIORITAS ACTION & Knowledge Base
             parts: [{ text: systemPrompt }]
           },
           generationConfig: {
-            temperature: settings?.temperature ?? 0.5,
-            maxOutputTokens: settings?.max_tokens ?? 1000
+            temperature: 0.5,
+            maxOutputTokens: 1000
           }
         },
         {
@@ -652,8 +652,8 @@ PRIORITAS ACTION & Knowledge Base
       {
         model,
         messages,
-        temperature: settings?.temperature ?? 0.5,
-        max_tokens: settings?.max_tokens ?? 1000
+        temperature: 0.5,
+        max_tokens: 1000
       },
       {
         headers,
