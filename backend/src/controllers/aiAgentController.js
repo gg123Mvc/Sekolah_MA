@@ -294,19 +294,7 @@ export const sendMessageToAI = async (req, res) => {
 
     const endTime = Date.now();
     const responseTimeMs = endTime - startTime;
-
-    // Simpan ke riwayat chat user yang sedang login
-    if (supabase && user && user.userId) {
-      const { error: historyError } = await supabase.from('chat_history').insert({
-        user_id: user.userId,
-        message,
-        response: aiResponse,
-        message_type: 'ai_agent',
-        response_time_ms: responseTimeMs
-      });
-      if (historyError) console.error('Failed to save chat history:', historyError.message);
-    }
-
+    
     let sourceLabel = '';
     if (activeMode === 'n8n') {
       sourceLabel = actualMode === 'system' ? 'Sistem SPMB (n8n Mode)' : 'Workflow n8n';
