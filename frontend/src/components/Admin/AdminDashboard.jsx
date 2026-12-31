@@ -10,6 +10,7 @@ import {
 import KnowledgeBase from './KnowledgeBase';
 import ComplaintsTab from './ComplaintsTab';
 import ChatbotSettingsTab from './ChatbotSettingsTab';
+import ChatbotLogsTab from './ChatbotLogsTab';
 
 const BACKEND_URL = import.meta.env.VITE_API_URL
   ? import.meta.env.VITE_API_URL.replace('/api', '')
@@ -190,6 +191,7 @@ const AdminDashboard = ({ onLogout }) => {
     { id: 'complaints', label: 'Pengaduan AI', icon: <FiTag /> },
     { id: 'knowledgebase', label: 'Knowledge Base AI', icon: <FiDatabase /> },
     { id: 'chatbot-settings', label: 'Pengaturan AI & n8n', icon: <FiCpu /> },
+    { id: 'chatbot-logs', label: 'Log & Export AI', icon: <FiBarChart2 /> },
   ];
 
   return (
@@ -482,6 +484,11 @@ const AdminDashboard = ({ onLogout }) => {
           {/* CHATBOT AI & N8N SETTINGS TAB */}
           {activeTab === 'chatbot-settings' && (
             <ChatbotSettingsTab />
+          )}
+
+          {/* CHATBOT LOGS & EXPORT TAB */}
+          {activeTab === 'chatbot-logs' && (
+            <ChatbotLogsTab />
           )}
         </main>
       </div>

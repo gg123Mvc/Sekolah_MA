@@ -1,4 +1,5 @@
 import axios from 'axios';
+import supabase from '../config/database.js';
 import ChatbotSettings from '../models/chatbotSettingsModel.js';
 import { encrypt, decrypt, maskApiKey } from '../utils/encryption.js';
 import { validateWebhookUrl } from '../utils/ssrfProtection.js';
@@ -356,5 +357,114 @@ export const testWebhook = async (req, res) => {
       responseTimeMs,
       errorDetail: detail
     });
+  }
+};
+
+const summarizeModeLogs = (rows) => {
+  const count = rows.length;
+  if (count === 0) {
+    return {
+      count: 0,
+      avgResponseTimeMs: 0,
+      minResponseTimeMs: 0,
+      maxResponseTimeMs: 0,
+      avgInputTokens: 0,
+      avgOutputTokens: 0,
+      avgTotalTokens: 0,
+      sumInputTokens: 0,
+      sumOutputTokens: 0,
+      sumTotalTokens: 0
+    };
+  }
+
+  const times = rows.map(r => Number(r.response_time_ms)).filter(n => Number.isFinite(n));
+  const inputToks = rows.map(r => r.input_tokens).filter(n => n !== null && n !== undefined && Number.isFinite(Number(n))).map(Number);
+  const outputToks = rows.map(r => r.output_tokens).filter(n => n !== null && n !== undefined && Number.isFinite(Number(n))).map(Number);
+  const totalToks = rows.map(r => r.total_tokens).filter(n => n !== null && n !== undefined && Number.isFinite(Number(n))).map(Number);
+
+  const avg = (arr) => arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
+  const sum = (arr) => arr.reduce((a, b) => a + b, 0);
+
+  return {
+    count,
+    avgResponseTimeMs: avg(times),
+    minResponseTimeMs: times.length ? Math.min(...times) : 0,
+    maxResponseTimeMs: times.length ? Math.max(...times) : 0,
+    avgInputTokens: avg(inputToks),
+    avgOutputTokens: avg(outputToks),
+    avgTotalTokens: avg(totalToks),
+    sumInputTokens: sum(inputToks),
+    sumOutputTokens: sum(outputToks),
+    sumTotalTokens: sum(totalToks)
+  };
+};
+
+/**
+ * 5. Ambil Log Respons & Token Chatbot dari tabel chatbot_logs
+ */
+export const getChatbotLogs = async (req, res) => {
+  try {
+    if (!supabase) {
+      return errorResponse(res, 'Koneksi database Supabase tidak tersedia.', ERROR_CODES.INTERNAL_ERROR);
+    }
+
+    const { mode, startDate, endDate, limit = 1000, all } = req.query;
+    const fetchAll = all === 'true';
+    const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 1000, 1), 5000);
+
+    const buildQuery = () => {
+      let q = supabase
+        .from('chatbot_logs')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (mode && (mode === 'direct' || mode === 'n8n')) {
+        q = q.eq('mode', mode);
+      }
+      if (startDate) {
+        q = q.gte('created_at', `${startDate}T00:00:00.000Z`);
+      }
+      if (endDate) {
+        q = q.lte('created_at', `${endDate}T23:59:59.999Z`);
+      }
+      return q;
+    };
+
+    let logs = [];
+    if (fetchAll) {
+      const pageSize = 1000;
+      let from = 0;
+      while (true) {
+        const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+        if (error) throw error;
+        const batch = data || [];
+        logs.push(...batch);
+        if (batch.length < pageSize) break;
+        from += pageSize;
+      }
+    } else {
+      const { data, error } = await buildQuery().limit(parsedLimit);
+      if (error) throw error;
+      logs = data || [];
+    }
+
+    const directLogs = logs.filter(row => row.mode === 'direct');
+    const n8nLogs = logs.filter(row => row.mode === 'n8n');
+
+    return successResponse(res, {
+      logs,
+      grouped: {
+        direct: directLogs,
+        n8n: n8nLogs
+      },
+      summary: {
+        total: logs.length,
+        direct: summarizeModeLogs(directLogs),
+        n8n: summarizeModeLogs(n8nLogs)
+      }
+    }, 'Log chatbot berhasil diambil');
+  } catch (error) {
+    console.error('getChatbotLogs error:', error.message);
+    return errorResponse(res, `Gagal mengambil log chatbot: ${error.message}`, ERROR_CODES.INTERNAL_ERROR);
   }
 };

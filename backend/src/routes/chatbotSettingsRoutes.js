@@ -16,4 +16,7 @@ router.put('/', chatbotSettingsController.updateSettings);
 router.post('/test-ai', chatbotSettingsController.testAIConnection);
 router.post('/test-webhook', chatbotSettingsController.testWebhook);
 
+// Log Respons & Token Chatbot
+router.get('/logs', chatbotSettingsController.getChatbotLogs);
+
 export default router;
