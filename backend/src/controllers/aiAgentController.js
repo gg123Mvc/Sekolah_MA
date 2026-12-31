@@ -38,6 +38,7 @@ export const sendMessageToAI = async (req, res) => {
   let activeProvider = 'groq';
   let activeModel = 'openai/gpt-oss-20b';
   let webhookStatus = null;
+  let tokenUsage = { input_tokens: null, output_tokens: null, total_tokens: null };
 
   try {
     const { message, history } = req.body;
@@ -102,6 +103,7 @@ export const sendMessageToAI = async (req, res) => {
           try {
             const webhookResult = await callN8NWebhook(message, history, currentSettings, user);
             aiResponse = webhookResult.response;
+            if (webhookResult.usage) tokenUsage = webhookResult.usage;
             webhookStatus = `HTTP ${webhookResult.httpStatus || 200}`;
             actualMode = 'n8n';
           } catch (webhookErr) {
@@ -122,7 +124,9 @@ export const sendMessageToAI = async (req, res) => {
           provider: 'groq',
           model: 'openai/gpt-oss-20b'
         };
-        aiResponse = await callAIProvider(message, history, directSettings);
+        const directResult = await callAIProvider(message, history, directSettings);
+        aiResponse = directResult.text;
+        if (directResult.usage) tokenUsage = directResult.usage;
         actualMode = 'direct';
       }
     }
@@ -294,6 +298,32 @@ export const sendMessageToAI = async (req, res) => {
 
     const endTime = Date.now();
     const responseTimeMs = endTime - startTime;
+    const inputAt = new Date(startTime).toISOString();
+    const responseAt = new Date(endTime).toISOString();
+
+    const resolvedMode = activeMode === 'n8n' ? 'n8n' : actualMode;
+    const resolvedProvider = activeMode === 'n8n' ? 'n8n' : activeProvider;
+    const resolvedModel = activeMode === 'n8n' ? 'n8n-workflow' : activeModel;
+
+    if (supabase) {
+      const deviceName = getDeviceName(req);
+
+      const { error: logError } = await supabase.from('chatbot_logs').insert({
+        user_id: user?.userId ? String(user.userId) : deviceName,
+        mode: resolvedMode,
+        provider: resolvedProvider,
+        model: resolvedModel,
+        message,
+        response: aiResponse,
+        response_time_ms: responseTimeMs,
+        input_tokens: tokenUsage.input_tokens,
+        output_tokens: tokenUsage.output_tokens,
+        total_tokens: tokenUsage.total_tokens,
+        input_at: inputAt,
+        response_at: responseAt
+      });
+      if (logError) console.warn('Gagal menyimpan chatbot_logs:', logError.message);
+    }
 
     let sourceLabel = '';
     if (activeMode === 'n8n') {
@@ -307,11 +337,16 @@ export const sendMessageToAI = async (req, res) => {
     successResponse(res, {
       user_message: message,
       ai_response: aiResponse,
-      timestamp: new Date(),
+      timestamp: responseAt,
+      input_at: inputAt,
+      response_at: responseAt,
       response_time_ms: responseTimeMs,
-      provider: activeMode === 'n8n' ? 'n8n' : activeProvider,
-      model: activeMode === 'n8n' ? 'n8n-workflow' : activeModel,
-      mode: activeMode === 'n8n' ? 'n8n' : actualMode,
+      input_tokens: tokenUsage.input_tokens,
+      output_tokens: tokenUsage.output_tokens,
+      total_tokens: tokenUsage.total_tokens,
+      provider: resolvedProvider,
+      model: resolvedModel,
+      mode: resolvedMode,
       chatbot_mode: activeMode === 'n8n' ? 'n8n' : 'direct',
       source_label: sourceLabel
     }, 'Pesan berhasil diproses');
@@ -324,6 +359,57 @@ export const sendMessageToAI = async (req, res) => {
 
     errorResponse(res, `Gagal memproses pesan (Status ${status}): ${errorMessage}`, ERROR_CODES.INTERNAL_ERROR);
   }
+};
+
+/**
+ * Ekstrak nama perangkat / OS + Browser dari User-Agent (bukan IP)
+ */
+const getDeviceName = (req) => {
+  const customDevice = req.headers['x-device-name'] || req.body?.device_name;
+  if (customDevice && String(customDevice).trim()) {
+    return String(customDevice).trim().slice(0, 100);
+  }
+
+  const ua = req.headers['user-agent'] || '';
+  if (!ua) return 'Unknown Device';
+
+  let os = 'Unknown OS';
+  if (/Windows NT 10\.0/i.test(ua)) os = 'Windows 10/11';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Android/i.test(ua)) {
+    const modelMatch = ua.match(/Android [^;]+;\s*([^)]+)\)/i);
+    os = modelMatch ? `Android (${modelMatch[1].trim()})` : 'Android';
+  } else if (/iPhone/i.test(ua)) os = 'iPhone';
+  else if (/iPad/i.test(ua)) os = 'iPad';
+  else if (/Mac OS X/i.test(ua)) os = 'macOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  let browser = '';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/Chrome\//i.test(ua)) browser = 'Chrome';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = 'Safari';
+
+  return (browser ? `${os} - ${browser}` : os).slice(0, 100);
+};
+
+/**
+ * Normalisasi metadata token dari berbagai provider AI dan n8n
+ */
+const normalizeTokenUsage = (rawUsage) => {
+  if (!rawUsage || typeof rawUsage !== 'object') {
+    return { input_tokens: null, output_tokens: null, total_tokens: null };
+  }
+  const inputTokens = rawUsage.input_tokens ?? rawUsage.prompt_tokens ?? rawUsage.promptTokens ?? rawUsage.promptTokenCount ?? null;
+  const outputTokens = rawUsage.output_tokens ?? rawUsage.completion_tokens ?? rawUsage.completionTokens ?? rawUsage.candidatesTokenCount ?? null;
+  const totalTokens = rawUsage.total_tokens ?? rawUsage.totalTokens ?? rawUsage.totalTokenCount ?? (
+    inputTokens !== null && outputTokens !== null ? Number(inputTokens) + Number(outputTokens) : null
+  );
+  return {
+    input_tokens: inputTokens !== null ? Number(inputTokens) : null,
+    output_tokens: outputTokens !== null ? Number(outputTokens) : null,
+    total_tokens: totalTokens !== null ? Number(totalTokens) : null
+  };
 };
 
 /**
@@ -434,9 +520,14 @@ const callN8NWebhook = async (message, history = [], settings, user = null) => {
     throw new Error('Webhook n8n merespons tanpa konten teks jawaban');
   }
 
+  const usage = normalizeTokenUsage(
+    (data && typeof data === 'object') ? (data.tokenUsage || data.usage) : null
+  );
+
   return {
     response: replyText.trim(),
-    httpStatus: response.status
+    httpStatus: response.status,
+    usage
   };
 };
 
@@ -599,7 +690,10 @@ PRIORITAS ACTION & Knowledge Base
       }
 
       if (text && text.trim().length > 0) {
-        return text.trim();
+        return {
+          text: text.trim(),
+          usage: normalizeTokenUsage(response.data?.usageMetadata)
+        };
       }
       throw new Error('Respons dari Gemini kosong');
     } catch (err) {
@@ -670,7 +764,10 @@ PRIORITAS ACTION & Knowledge Base
     }
 
     if (text && text.trim().length > 0) {
-      return text.trim();
+      return {
+        text: text.trim(),
+        usage: normalizeTokenUsage(response.data?.usage)
+      };
     }
 
     throw new Error(`Respons dari ${provider.toUpperCase()} kosong`);
@@ -684,7 +781,8 @@ PRIORITAS ACTION & Knowledge Base
 
 // Fallback Groq API function untuk kompatibilitas
 export const callGroqAI = async (message, history = []) => {
-  return callAIProvider(message, history, { provider: 'groq' });
+  const result = await callAIProvider(message, history, { provider: 'groq' });
+  return result.text;
 };
 
 // Get Active Chatbot Mode (Public untuk tampilan indikator status chat)

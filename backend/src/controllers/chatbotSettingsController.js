@@ -116,16 +116,6 @@ export const updateSettings = async (req, res) => {
 
     const updated = await ChatbotSettings.upsert(payload);
 
-    // Catat riwayat audit
-    await ChatbotSettings.addHistory({
-      changed_by: req.user?.username || req.user?.email || 'admin',
-      provider: updated.provider,
-      model: updated.model,
-      chatbot_mode: updated.chatbot_mode,
-      webhook_enabled: updated.webhook_enabled,
-      changes_summary: `Perubahan konfigurasi: provider=${updated.provider}, model=${updated.model}, mode=${updated.chatbot_mode}, n8n=${updated.webhook_enabled}`
-    });
-
     const safeResponse = {
       provider: updated.provider,
       model: updated.model,

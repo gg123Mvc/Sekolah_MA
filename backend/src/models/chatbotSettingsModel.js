@@ -63,26 +63,4 @@ export default class ChatbotSettings {
       return data;
     }
   }
-
-  /**
-   * Catat riwayat perubahan konfigurasi (audit trail)
-   */
-  static async addHistory(historyEntry) {
-    if (!supabase) return;
-    try {
-      await supabase
-        .from('chatbot_settings_history')
-        .insert({
-          changed_by: historyEntry.changed_by || 'admin',
-          provider: historyEntry.provider,
-          model: historyEntry.model,
-          chatbot_mode: historyEntry.chatbot_mode,
-          webhook_enabled: historyEntry.webhook_enabled,
-          changes_summary: historyEntry.changes_summary,
-          created_at: new Date().toISOString()
-        });
-    } catch (err) {
-      console.warn('Failed to insert settings history:', err.message);
-    }
-  }
 }
