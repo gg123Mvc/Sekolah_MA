@@ -305,25 +305,19 @@ export const sendMessageToAI = async (req, res) => {
     const resolvedProvider = activeMode === 'n8n' ? 'n8n' : activeProvider;
     const resolvedModel = activeMode === 'n8n' ? 'n8n-workflow' : activeModel;
 
-    if (supabase) {
-      const deviceName = getDeviceName(req);
-
-      const { error: logError } = await supabase.from('chatbot_logs').insert({
-        user_id: user?.userId ? String(user.userId) : deviceName,
-        mode: resolvedMode,
-        provider: resolvedProvider,
-        model: resolvedModel,
-        message,
-        response: aiResponse,
-        response_time_ms: responseTimeMs,
-        input_tokens: tokenUsage.input_tokens,
-        output_tokens: tokenUsage.output_tokens,
-        total_tokens: tokenUsage.total_tokens,
-        input_at: inputAt,
-        response_at: responseAt
-      });
-      if (logError) console.warn('Gagal menyimpan chatbot_logs:', logError.message);
-    }
+    await saveChatbotLog({
+      req,
+      user,
+      mode: resolvedMode,
+      provider: resolvedProvider,
+      model: resolvedModel,
+      message,
+      response: aiResponse,
+      responseTimeMs,
+      tokenUsage,
+      inputAt,
+      responseAt
+    });
 
     let sourceLabel = '';
     if (activeMode === 'n8n') {
@@ -352,12 +346,71 @@ export const sendMessageToAI = async (req, res) => {
     }, 'Pesan berhasil diproses');
 
   } catch (error) {
-    const responseTimeMs = Date.now() - startTime;
+    const endTime = Date.now();
+    const responseTimeMs = endTime - startTime;
+    const inputAt = new Date(startTime).toISOString();
+    const responseAt = new Date(endTime).toISOString();
     console.error('AI Agent Error:', error);
     const status = error?.response?.status || 500;
     const errorMessage = error?.response?.data?.error?.message || error?.response?.data?.message || error.message || 'Gagal memproses pesan';
+    const fullErrorMessage = `Gagal memproses pesan (Status ${status}): ${errorMessage}`;
 
-    errorResponse(res, `Gagal memproses pesan (Status ${status}): ${errorMessage}`, ERROR_CODES.INTERNAL_ERROR);
+    if (req.body?.message && String(req.body.message).trim()) {
+      await saveChatbotLog({
+        req,
+        user: req.user,
+        mode: activeMode === 'n8n' ? 'n8n' : 'direct',
+        provider: activeMode === 'n8n' ? 'n8n' : activeProvider,
+        model: activeMode === 'n8n' ? 'n8n-workflow' : activeModel,
+        message: req.body.message,
+        response: `[ERROR] ${fullErrorMessage}`,
+        responseTimeMs,
+        tokenUsage,
+        inputAt,
+        responseAt
+      });
+    }
+
+    errorResponse(res, fullErrorMessage, ERROR_CODES.INTERNAL_ERROR);
+  }
+};
+
+/**
+ * Simpan log respons & token chatbot ke tabel chatbot_logs
+ */
+const saveChatbotLog = async ({
+  req,
+  user,
+  mode,
+  provider,
+  model,
+  message,
+  response,
+  responseTimeMs,
+  tokenUsage,
+  inputAt,
+  responseAt
+}) => {
+  if (!supabase) return;
+  try {
+    const deviceName = getDeviceName(req);
+    const { error: logError } = await supabase.from('chatbot_logs').insert({
+      user_id: user?.userId ? String(user.userId) : deviceName,
+      mode,
+      provider,
+      model,
+      message,
+      response,
+      response_time_ms: responseTimeMs,
+      input_tokens: tokenUsage?.input_tokens ?? null,
+      output_tokens: tokenUsage?.output_tokens ?? null,
+      total_tokens: tokenUsage?.total_tokens ?? null,
+      input_at: inputAt,
+      response_at: responseAt
+    });
+    if (logError) console.warn('Gagal menyimpan chatbot_logs:', logError.message);
+  } catch (err) {
+    console.warn('Error saveChatbotLog:', err.message);
   }
 };
 
